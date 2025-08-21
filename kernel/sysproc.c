@@ -77,9 +77,35 @@ sys_sleep(void)
 
 
 #ifdef LAB_PGTBL
-int
+uint64
 sys_pgaccess(void)
 {
+  uint64 start_va;
+  int num_pages;
+  uint64 user_mask;
+
+  if(argaddr(0,&start_va)<0)
+    return -1;
+  if(argint(1,&num_pages)<0)
+    return -1;
+  if(argaddr(2,&user_mask)<0)
+    return -1;
+
+  uint64 mask = 0;
+  pagetable_t pagetable = myproc()->pagetable;
+
+  for(int i=0;i<num_pages;i++){
+    pte_t *pte = walk(pagetable,start_va+i*PGSIZE,0);
+    if(pte&&(*pte&PTE_V)&&(*pte&PTE_A)){
+      mask |= (1ULL<<i);
+      *pte &= ~PTE_A; // clear accessed bit
+    }
+  }
+
+  if(copyout(pagetable, user_mask, (char *)&mask, sizeof(mask)) < 0)
+    return -1;
+
+  
   // lab pgtbl: your code here.
   return 0;
 }
@@ -107,3 +133,4 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+

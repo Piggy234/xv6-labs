@@ -7,6 +7,16 @@
 #include "spinlock.h"
 #include "proc.h"
 
+// 声明 freemem 函数的原型
+uint64 freemem(void);
+// 声明 nproc 函数的原型
+uint64 nproc(void);
+struct sysinfo {
+  uint64 freemem;   // amount of free memory (bytes)
+  uint64 nproc;     // number of process
+};
+
+
 uint64
 sys_exit(void)
 {
@@ -94,4 +104,29 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+uint64
+sys_trace(void){
+  int n;
+  argint(0,&n);//接收参数
+  myproc()->mask = n;//赋给mask
+  return 0;
+}
+  
+uint64
+sys_sysinfo(void){
+  struct sysinfo info;
+     struct sysinfo *p ;
+
+     if (argaddr(0, (uint64 *)&p) < 0)
+         return -1;
+        
+      info.freemem = freemem();
+
+      info.nproc = nproc();
+
+      if(copyout(myproc()->pagetable, (uint64)p, (char *)&info, sizeof(info)) < 0)
+          return -1;
+      return 0;
 }

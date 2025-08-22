@@ -5,10 +5,12 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+pte_t* walk(pagetable_t pagetable, uint64 va, int alloc);
 
 struct spinlock tickslock;
 uint ticks;
-
+int
+cowhandler(pagetable_t pagetable, uint64 va);
 extern char trampoline[], uservec[], userret[];
 
 // in kernelvec.S, calls kerneltrap().
@@ -65,6 +67,14 @@ usertrap(void)
     intr_on();
 
     syscall();
+  }
+  else if (r_scause() == 15) {
+    uint64 va = r_stval();
+    if (va >= p->sz) // 如果内存不足，则杀死进程
+      p->killed = 1;
+    int ret = cowhandler(p->pagetable, va);
+    if (ret != 0)
+      p->killed = 1;
   } else if((which_dev = devintr()) != 0){
     // ok
   } else {
@@ -77,10 +87,40 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2){
     yield();
+  }
+    
 
   usertrapret();
+}
+
+int
+cowhandler(pagetable_t pagetable, uint64 va)
+{
+    char *mem;
+    if (va >= MAXVA)
+      return -1;
+    pte_t *pte = walk(pagetable, va, 0);
+    if (pte == 0)
+      return -1;
+    // 检查 PTE
+    if ((*pte & PTE_COW) == 0 || (*pte & PTE_U) == 0 || (*pte & PTE_V) == 0) {
+      return -1;
+    }
+    if ((mem = kalloc()) == 0) {
+      return -1;
+    }
+    // 分配新页并复制旧数据
+    uint64 pa = PTE2PA(*pte);
+    memmove((char*)mem, (char*)pa, PGSIZE);
+    // 减少原物理页的引用计数
+    kfree((void*)pa);
+    // 更新页表项
+    uint flags = PTE_FLAGS(*pte); 
+    *pte = (PA2PTE(mem) | flags | PTE_W); // 设置为可写
+    *pte &= ~PTE_COW; // 清除 COW 标志
+    return 0;
 }
 
 //
